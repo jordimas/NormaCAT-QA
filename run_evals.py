@@ -15,7 +15,7 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parent
-TASK = "optimotqa_llm_gen"
+TASK = "normacatqa"
 LOG_DIR = ROOT / "llm/evals/run_all_logs"
 
 
@@ -55,27 +55,27 @@ def jobs() -> list[dict]:
             "name": "Gemini 3.1 Pro",
             "model": "openai-chat-completions",
             "args": openai_args(os.environ.get("GEMINI_MODEL", "gemini-3.1-pro-preview"), gemini_url) + ",eos_string=</s>",
-            "out": Path("llm/evals/optimot_gemini31_pro"),
+            "out": Path("llm/evals/gemini31_pro"),
             "gemini": True,
         },
         {
             "name": "GPT-5.5",
             "model": "openai-chat-completions",
             "args": openai_args(os.environ.get("GPT_MODEL", os.environ.get("MODEL", "gpt-5.5")), os.environ.get("OPENAI_BASE_URL")),
-            "out": Path("llm/evals/optimot_gpt55"),
+            "out": Path("llm/evals/gpt55"),
         },
         {
             "name": "Qwen 3.5 9B",
             "model": "hf",
             "args": os.environ.get("QWEN_MODEL_ARGS", "pretrained=Qwen/Qwen3.5-9B,dtype=bfloat16,enable_thinking=False"),
-            "out": Path("llm/evals/optimot_qwen35_9b_hf"),
+            "out": Path("llm/evals/qwen35_9b_hf"),
             "device": os.environ.get("DEVICE", "cpu"),
         },
         {
             "name": "Gemma 3 12B",
             "model": "hf",
             "args": os.environ.get("GEMMA_MODEL_ARGS", "pretrained=google/gemma-3-12b-it,dtype=bfloat16,max_length=4096"),
-            "out": Path("llm/evals/optimot_gemma3_12b_hf"),
+            "out": Path("llm/evals/gemma3_12b_hf"),
             "device": os.environ.get("DEVICE", "cpu"),
         },
     ]

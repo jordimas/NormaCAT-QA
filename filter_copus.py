@@ -40,15 +40,9 @@ def write_pretty_json(path: Path, rows: list[dict[str, Any]]) -> None:
     path.write_text(json.dumps(rows, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
-def letters_for_choices(choice_count: int) -> tuple[str, ...]:
-    if choice_count < 1 or choice_count > len(LETTERS):
-        raise ValueError(f"unsupported choice count: {choice_count}")
-    return LETTERS[:choice_count]
-
-
 def render_eval_prompt(sample: dict[str, Any]) -> str:
     choices = sample["choices"]
-    letters = letters_for_choices(len(choices))
+    letters = LETTERS[: len(choices)]
     lines = [f"Pregunta: {sample['question']}", ""]
     for letter, choice in zip(letters, choices, strict=True):
         lines.append(f"{letter}. {choice}")
@@ -57,7 +51,7 @@ def render_eval_prompt(sample: dict[str, Any]) -> str:
 
 
 def target_letter(sample: dict[str, Any]) -> str:
-    return letters_for_choices(len(sample["choices"]))[int(sample["answer"])]
+    return LETTERS[int(sample["answer"])]
 
 
 def format_model_eval(results: list[dict[str, Any]]) -> str:
@@ -69,9 +63,7 @@ def format_model_eval(results: list[dict[str, Any]]) -> str:
 
 
 def format_discard_rate(discarded: int, evaluated: int) -> str:
-    if evaluated < 1:
-        return "descartats pel filtre: 0/0 (0.0%)"
-    return f"descartats pel filtre: {discarded}/{evaluated} ({discarded / evaluated:.1%})"
+    return "descartats pel filtre: 0/0 (0.0%)" if evaluated < 1 else f"descartats pel filtre: {discarded}/{evaluated} ({discarded / evaluated:.1%})"
 
 
 def write_human_text(path: Path, rows: list[dict[str, Any]]) -> None:
@@ -80,7 +72,7 @@ def write_human_text(path: Path, rows: list[dict[str, Any]]) -> None:
     for index, row in enumerate(rows, start=1):
         answer_index = int(row["answer"])
         lines = [f"{index}. Pregunta: {row['question']}", ""]
-        for choice_index, (letter, choice) in enumerate(zip(letters_for_choices(len(row["choices"])), row["choices"])):
+        for choice_index, (letter, choice) in enumerate(zip(LETTERS, row["choices"])):
             marker = " [correcta]" if choice_index == answer_index else ""
             lines.append(f"{letter}. {choice}{marker}")
         if row.get("small_model_eval"):
@@ -91,9 +83,7 @@ def write_human_text(path: Path, rows: list[dict[str, Any]]) -> None:
 
 
 def parse_model_list(values: list[str] | None) -> list[str]:
-    raw_values = values or [
-        os.environ.get("FILTER_MODELS") or os.environ.get("EASY_FILTER_MODELS") or ",".join(DEFAULT_FILTER_MODELS)
-    ]
+    raw_values = values or [os.environ.get("FILTER_MODELS") or ",".join(DEFAULT_FILTER_MODELS)]
     models: list[str] = []
     for value in raw_values:
         models.extend(part.strip() for part in value.split(",") if part.strip())
@@ -134,7 +124,7 @@ def load_judges(args: argparse.Namespace):
 
 
 def filter_batch_size(device: str, text_count: int) -> int:
-    env_value = os.environ.get("FILTER_BATCH_SIZE") or os.environ.get("EASY_FILTER_BATCH_SIZE")
+    env_value = os.environ.get("FILTER_BATCH_SIZE")
     if env_value:
         return max(1, int(env_value))
     return 1 if device.startswith("cuda") else text_count
@@ -186,7 +176,7 @@ def judge_sample(judge, sample: dict[str, Any]) -> dict[str, Any]:
     else:
         prefix_ids = tokenizer(prompt, add_special_tokens=False, return_tensors="pt").input_ids.to(device)
 
-    letters = letters_for_choices(len(sample["choices"]))
+    letters = LETTERS[: len(sample["choices"])]
     variants = [variant for letter in letters for variant in (letter, f" {letter}")]
     variant_scores = score_continuations(judge, prefix_ids, variants)
     scores = {letter: max(variant_scores[letter], variant_scores[f" {letter}"]) for letter in letters}
@@ -212,14 +202,14 @@ def run_filter(judges, sample: dict[str, Any]) -> list[dict[str, Any]]:
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Filter NormaCAT-QA candidates with small HF models.")
-    parser.add_argument("--input", type=Path, default=Path("data/optimotqa_candidates.jsonl"))
+    parser.add_argument("--input", type=Path, default=Path("data/candidates.jsonl"))
     parser.add_argument("--max-samples", type=int, default=100, help="Accepted sample target. Use 0 to keep all accepted.")
-    parser.add_argument("--jsonl-out", type=Path, default=Path("data/optimotqa_llm.jsonl"))
-    parser.add_argument("--pretty-json-out", type=Path, default=Path("data/optimotqa_llm.pretty.json"))
-    parser.add_argument("--text-out", type=Path, default=Path("data/optimotqa_llm.txt"))
-    parser.add_argument("--rejected-out", type=Path, default=Path("data/optimotqa_llm.filter_rejected.jsonl"))
+    parser.add_argument("--jsonl-out", type=Path, default=Path("data/dataset.jsonl"))
+    parser.add_argument("--pretty-json-out", type=Path, default=Path("data/dataset.pretty.json"))
+    parser.add_argument("--text-out", type=Path, default=Path("data/dataset.txt"))
+    parser.add_argument("--rejected-out", type=Path, default=Path("data/dataset.filter_rejected.jsonl"))
     parser.add_argument("--filter-model", action="append", default=None, help="HF filter model. Repeat or pass commas.")
-    parser.add_argument("--device", default=os.environ.get("FILTER_DEVICE") or os.environ.get("EASY_FILTER_DEVICE", "cpu"))
+    parser.add_argument("--device", default=os.environ.get("FILTER_DEVICE", "cpu"))
     return parser.parse_args(argv)
 
 
