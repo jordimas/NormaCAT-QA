@@ -40,16 +40,28 @@ def openai_args(model: str, base_url: str | None = None) -> str:
     return ",".join(parts)
 
 
-def jobs() -> list[dict]:
-    gemini_url = os.environ.get(
-        "GEMINI_BASE_URL",
-        os.environ.get("OPENAI_BASE_URL", "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"),
+def litellm_model(model: str) -> str:
+    return model if "/" in model else f"gemini/{model}"
+
+
+def litellm_args(model: str) -> str:
+    return ",".join(
+        [
+            f"model={litellm_model(model)}",
+            f"num_concurrent={os.environ.get('NUM_CONCURRENT', '1')}",
+            f"max_retries={os.environ.get('MAX_RETRIES', '3')}",
+            "tokenized_requests=False",
+            f"max_gen_toks={os.environ.get('MAX_GEN_TOKS', '2048')}",
+        ]
     )
+
+
+def jobs() -> list[dict]:
     return [
         {
             "name": "Gemini 3.1 Pro",
-            "model": "openai-chat-completions",
-            "args": openai_args(os.environ.get("GEMINI_MODEL", "gemini-3.1-pro-preview"), gemini_url) + ",eos_string=</s>",
+            "model": "litellm-chat-completions",
+            "args": litellm_args(os.environ.get("GEMINI_MODEL", "gemini-3.1-pro-preview")) + ",eos_string=</s>",
             "out": Path("llm/evals/gemini31_pro"),
             "gemini": True,
         },
@@ -117,7 +129,8 @@ def env_for(job: dict) -> dict[str, str]:
         key = os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
         if not key:
             raise RuntimeError("Set GEMINI_API_KEY or GOOGLE_API_KEY before running Gemini eval.")
-        env["OPENAI_API_KEY"] = key
+        env.setdefault("GEMINI_API_KEY", key)
+        env.setdefault("GOOGLE_API_KEY", key)
     return env
 
 
