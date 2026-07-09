@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 """Filter NormaCAT-QA candidates with small Hugging Face models."""
 
-from __future__ import annotations
-
 import argparse
 import json
 import os

@@ -1,13 +1,10 @@
 #!/usr/bin/env python3
 """Run the four NormaCAT-QA evals in parallel and print accuracy."""
 
-from __future__ import annotations
-
 import concurrent.futures as futures
 import json
 import os
 import shlex
-import shutil
 import subprocess
 import sys
 import time
@@ -22,9 +19,7 @@ LOG_DIR = ROOT / "llm/evals/run_all_logs"
 def lm_eval() -> list[str]:
     if os.environ.get("LM_EVAL_BIN"):
         return shlex.split(os.environ["LM_EVAL_BIN"])
-    if (ROOT / "llm/pyproject.toml").exists() and shutil.which("uv"):
-        return ["uv", "--project", "llm", "run", "python", "-m", "lm_eval"]
-    return [shutil.which("lm_eval") or shutil.which("lm-eval") or "python3", "-m", "lm_eval"] if not shutil.which("lm_eval") and not shutil.which("lm-eval") else [shutil.which("lm_eval") or shutil.which("lm-eval")]
+    return [sys.executable, "-m", "lm_eval"]
 
 
 def chat_url(url: str) -> str:

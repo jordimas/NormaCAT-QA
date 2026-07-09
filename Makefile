@@ -1,15 +1,16 @@
-BASE_SAMPLES ?= 10
+BASE_SAMPLES ?= 300
 FILTER_SAMPLES ?= 100
 DEVICE ?= cpu
 LIMIT ?=
+UV_RUN ?= uv run
 
 .PHONY: generate filter eval
 
 generate:
-	python3 generate_candidates.py --max-samples $(BASE_SAMPLES)
+	$(UV_RUN) python generate_candidates.py --max-samples $(BASE_SAMPLES)
 
 filter:
-	FILTER_DEVICE=$(DEVICE) python3 filter_copus.py --max-samples $(FILTER_SAMPLES)
+	FILTER_DEVICE=$(DEVICE) $(UV_RUN) python filter_copus.py --max-samples $(FILTER_SAMPLES)
 
 eval:
-	DEVICE=$(DEVICE) python3 run_evals.py $(LIMIT)
+	DEVICE=$(DEVICE) $(UV_RUN) python run_evals.py $(LIMIT)
