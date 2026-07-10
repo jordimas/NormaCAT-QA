@@ -7,6 +7,7 @@ import os
 import shlex
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -32,7 +33,7 @@ def openai_args(model: str, base_url: str | None = None) -> str:
     if base_url:
         parts.append(f"base_url={chat_url(base_url)}")
     parts += [
-        f"num_concurrent={os.environ.get('NUM_CONCURRENT', '1')}",
+        f"num_concurrent={os.environ.get('NUM_CONCURRENT', '2')}",
         f"max_retries={os.environ.get('MAX_RETRIES', '3')}",
         "tokenized_requests=False",
         f"max_gen_toks={os.environ.get('MAX_GEN_TOKS', '2048')}",
@@ -48,7 +49,7 @@ def litellm_args(model: str) -> str:
     return ",".join(
         [
             f"model={litellm_model(model)}",
-            f"num_concurrent={os.environ.get('NUM_CONCURRENT', '1')}",
+            f"num_concurrent={os.environ.get('NUM_CONCURRENT', '2')}",
             f"max_retries={os.environ.get('MAX_RETRIES', '3')}",
             "tokenized_requests=False",
             f"max_gen_toks={os.environ.get('MAX_GEN_TOKS', '2048')}",
@@ -64,12 +65,14 @@ def jobs() -> list[dict]:
             "args": litellm_args(os.environ.get("GEMINI_MODEL", "gemini-3.1-pro-preview")) + ",eos_string=</s>",
             "out": Path("llm/evals/gemini31_pro"),
             "gemini": True,
+            "local": False,
         },
         {
             "name": "GPT-5.5",
             "model": "openai-chat-completions",
             "args": openai_args(os.environ.get("GPT_MODEL", os.environ.get("MODEL", "gpt-5.5")), os.environ.get("OPENAI_BASE_URL")),
             "out": Path("llm/evals/gpt55"),
+            "local": False,
         },
         {
             "name": "Qwen 3.5 9B",
@@ -77,6 +80,7 @@ def jobs() -> list[dict]:
             "args": os.environ.get("QWEN_MODEL_ARGS", "pretrained=Qwen/Qwen3.5-9B,dtype=bfloat16,enable_thinking=False"),
             "out": Path("llm/evals/qwen35_9b_hf"),
             "device": os.environ.get("DEVICE", "cpu"),
+            "local": True,
         },
         {
             "name": "Gemma 3 12B",
@@ -84,6 +88,7 @@ def jobs() -> list[dict]:
             "args": os.environ.get("GEMMA_MODEL_ARGS", "pretrained=google/gemma-3-12b-it,dtype=bfloat16,max_length=4096"),
             "out": Path("llm/evals/gemma3_12b_hf"),
             "device": os.environ.get("DEVICE", "cpu"),
+            "local": True,
         },
     ]
 
@@ -134,7 +139,7 @@ def env_for(job: dict) -> dict[str, str]:
     return env
 
 
-def run(job: dict, limit: str | None) -> dict:
+def run(job: dict, limit: str | None, local_lock: threading.Lock) -> dict:
     LOG_DIR.mkdir(parents=True, exist_ok=True)
     log = LOG_DIR / f"{job['out'].name}.log"
     cmd = command(job, limit)
@@ -142,7 +147,13 @@ def run(job: dict, limit: str | None) -> dict:
     with log.open("w", encoding="utf-8") as handle:
         handle.write("$ " + " ".join(shlex.quote(x) for x in cmd) + "\n")
         handle.flush()
-        proc = subprocess.run(cmd, cwd=ROOT, env=env_for(job), stdout=handle, stderr=subprocess.STDOUT, text=True)
+        if job.get("local"):
+            handle.write("# Waiting for local model lock; local models are serialized.\n")
+            handle.flush()
+            with local_lock:
+                proc = subprocess.run(cmd, cwd=ROOT, env=env_for(job), stdout=handle, stderr=subprocess.STDOUT, text=True)
+        else:
+            proc = subprocess.run(cmd, cwd=ROOT, env=env_for(job), stdout=handle, stderr=subprocess.STDOUT, text=True)
     acc, result_file = accuracy(job["out"], started)
     return {
         "name": job["name"],
@@ -184,8 +195,9 @@ def main() -> int:
     for job in all_jobs:
         print(f"- {job['name']}")
 
+    local_lock = threading.Lock()
     with futures.ThreadPoolExecutor(max_workers=int(os.environ.get("EVAL_WORKERS", "4"))) as pool:
-        by_name = {future: job for job in all_jobs for future in [pool.submit(run, job, limit)]}
+        by_name = {future: job for job in all_jobs for future in [pool.submit(run, job, limit, local_lock)]}
         results = {}
         for future in futures.as_completed(by_name):
             job = by_name[future]
