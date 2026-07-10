@@ -77,7 +77,10 @@ def jobs() -> list[dict]:
         {
             "name": "Qwen 3.5 9B",
             "model": "hf",
-            "args": os.environ.get("QWEN_MODEL_ARGS", "pretrained=Qwen/Qwen3.5-9B,dtype=bfloat16,enable_thinking=False"),
+            "args": os.environ.get(
+                "QWEN_MODEL_ARGS",
+                "pretrained=Qwen/Qwen3.5-9B,dtype=float16,enable_thinking=False,parallelize=True,max_memory_per_gpu=12GiB,max_cpu_memory=64GiB,offload_folder=llm/evals/offload_qwen35_9b",
+            ),
             "out": Path("llm/evals/qwen35_9b_hf"),
             "device": os.environ.get("DEVICE", "cpu"),
             "local": True,
@@ -85,7 +88,10 @@ def jobs() -> list[dict]:
         {
             "name": "Gemma 3 12B",
             "model": "hf",
-            "args": os.environ.get("GEMMA_MODEL_ARGS", "pretrained=google/gemma-3-12b-it,dtype=bfloat16,max_length=4096"),
+            "args": os.environ.get(
+                "GEMMA_MODEL_ARGS",
+                "pretrained=google/gemma-3-12b-it,dtype=float16,max_length=2048,parallelize=True,max_memory_per_gpu=12GiB,max_cpu_memory=64GiB,offload_folder=llm/evals/offload_gemma3_12b",
+            ),
             "out": Path("llm/evals/gemma3_12b_hf"),
             "device": os.environ.get("DEVICE", "cpu"),
             "local": True,
