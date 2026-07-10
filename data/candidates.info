@@ -1,0 +1,7 @@
+Written samples: 3157
+Rejected records: 854
+JSONL: data/candidates.jsonl
+Pretty JSON: data/candidates.pretty.json
+Human text: data/candidates.txt
+Rejected JSONL: data/candidates.rejected.jsonl
+
