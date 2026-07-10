@@ -1,0 +1,39 @@
+task: normacatqa
+dataset_path: json
+dataset_kwargs:
+  data_files:
+    test: "data/dataset.jsonl"
+test_split: test
+
+output_type: generate_until
+doc_to_text: |
+  Pregunta: {{question}}
+
+  A. {{choices[0]}}
+  B. {{choices[1]}}
+  C. {{choices[2]}}
+
+  Respon amb una sola lletra: A, B, C.
+doc_to_target: "{{ ['A', 'B', 'C'][answer] }}"
+
+metric_list:
+  - metric: exact_match
+    aggregation: mean
+    higher_is_better: true
+    ignore_case: true
+    ignore_punctuation: true
+
+generation_kwargs:
+  max_gen_toks: 2048
+  do_sample: false
+  until: []
+
+filter_list:
+  - name: "letter"
+    filter:
+      - function: "regex"
+        regex_pattern: "(?i)^\\s*([ABC])\\b"
+      - function: "take_first"
+
+metadata:
+  version: 1
