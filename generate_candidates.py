@@ -29,6 +29,7 @@ CHOICE_LETTERS = ("A", "B", "C")
 @dataclass(frozen=True)
 class OptimotCard:
     fitxa: str
+    categoria: str
     last_version: str
     title: str
     answer: str
@@ -62,6 +63,7 @@ def load_records() -> list[OptimotCard]:
             records.append(
                 OptimotCard(
                     fitxa=clean_text(row.get("Fitxa")),
+                    categoria=clean_text(row.get("Categoria")),
                     last_version=clean_text(row.get("Darrera versió")),
                     title=title,
                     answer=answer,
@@ -268,6 +270,7 @@ def generated_to_sample(record, item: dict[str, Any], index: int, rng: random.Ra
     return {
         "id": re.sub(r"[^0-9a-zA-Z]+", "_", f"sample_{record.fitxa or index}").strip("_"),
         "fitxa": record.fitxa,
+        "categoria": record.categoria,
         "last_version": record.last_version,
         "source_title": record.title,
         "source_answer": record.answer,
@@ -390,13 +393,28 @@ def main(argv: list[str] | None = None) -> int:
             item = generate_one(args, record)
             usable, reason = validate_generated_item(item)
             if not usable:
-                rejected.append({"fitxa": record.fitxa, "title": record.title, "reason": reason, "raw": item})
+                rejected.append(
+                    {
+                        "fitxa": record.fitxa,
+                        "categoria": record.categoria,
+                        "title": record.title,
+                        "reason": reason,
+                        "raw": item,
+                    }
+                )
                 continue
             sample = generated_to_sample(record, item, len(samples), rng)
             samples.append(sample)
             print(f"[OK] {len(samples)}/{args.max_samples} {record.fitxa} {record.title}", flush=True)
         except Exception as exc:
-            rejected.append({"fitxa": record.fitxa, "title": record.title, "reason": str(exc)})
+            rejected.append(
+                {
+                    "fitxa": record.fitxa,
+                    "categoria": record.categoria,
+                    "title": record.title,
+                    "reason": str(exc),
+                }
+            )
             print(f"[REJECT] {record.fitxa} {exc}", file=sys.stderr, flush=True)
 
     write_jsonl(args.jsonl_out, samples)

@@ -1,6 +1,6 @@
-BASE_SAMPLES ?= 300000
+BASE_SAMPLES ?= 1
 FILTER_SAMPLES ?= 100
-DEVICE ?= cuda
+DEVICE ?= cpu
 LIMIT ?=
 UV_RUN ?= uv run
 DATASET ?= data/dataset.jsonl
