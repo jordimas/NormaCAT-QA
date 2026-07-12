@@ -231,7 +231,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--rejected-out", type=Path, default=Path("data/dataset.filter_rejected.jsonl"))
     parser.add_argument("--filter-model", action="append", default=None, help="HF filter model. Repeat or pass commas.")
     parser.add_argument("--device", default=os.environ.get("FILTER_DEVICE", "cpu"))
-    parser.add_argument("--filter-workers", type=int, default=1, help="Filter model workers. Use 2 to run both default models in parallel.")
+    parser.add_argument("--filter-workers", type=int, default=2, help="Filter model workers.")
     return parser.parse_args(argv)
 
 
