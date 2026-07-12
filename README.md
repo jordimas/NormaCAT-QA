@@ -13,6 +13,29 @@ Catalan normative-question dataset generated from Optimot cards.
 The generator reads source cards from `softcatala/optimot-linguistic-data`
 on Hugging Face by default.
 
+## Generació i filtratge
+
+- Generació de candidats (`generate_candidates.py`):
+  - Baixa fitxes d'Optimot i elimina duplicats.
+  - Demana a un model OpenAI-compatible una pregunta tipus test amb tres opcions.
+  - Valida que hi hagi una sola resposta correcta, distractors plausibles,
+    opcions de llargada similar i posicions de resposta equilibrades.
+
+- Filtratge (`filter_copus.py`):
+  - Puntua cada candidat amb models petits de Hugging Face
+    (`google/gemma-2-2b-it` i `Qwen/Qwen2.5-1.5B-Instruct` per defecte).
+  - Descarta el candidat si algun model resol la pregunta.
+  - Conserva només els ítems que passen aquest filtre i mantenen l'equilibri de
+    lletres.
+
+- Mesures contra contaminació:
+  - El prompt prohibeix copiar frases, exemples o opcions de la font.
+  - El validador rebutja candidats en què la resposta apareix al títol, les
+    opcions copien la resposta font, la pregunta solapa massa amb el títol o el
+    prompt reutilitza n-grames de la resposta.
+  - Els rebutjos es guarden a `data/candidates.rejected.jsonl` i
+    `data/dataset.filter_rejected.jsonl`.
+
 ## Regenerate
 
 ```bash
@@ -32,4 +55,3 @@ python3 run_evals.py --help
 The generator writes candidates to `data/candidates.jsonl`.
 The filter writes the final eval dataset to `data/dataset.jsonl`.
 The lm-eval task definition is static at `eval_tasks/normacatqa.yaml`.
-
