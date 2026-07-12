@@ -6,6 +6,7 @@ import json
 import os
 import time
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -206,7 +207,11 @@ def judge_sample(judge, sample: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def run_filter(judges, sample: dict[str, Any]) -> list[dict[str, Any]]:
+def run_filter(judges, sample: dict[str, Any], *, workers: int = 1) -> list[dict[str, Any]]:
+    if workers > 1 and len(judges) > 1:
+        with ThreadPoolExecutor(max_workers=min(workers, len(judges))) as executor:
+            return list(executor.map(lambda judge: judge_sample(judge, sample), judges))
+
     results = []
     for judge in judges:
         result = judge_sample(judge, sample)
@@ -226,6 +231,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--rejected-out", type=Path, default=Path("data/dataset.filter_rejected.jsonl"))
     parser.add_argument("--filter-model", action="append", default=None, help="HF filter model. Repeat or pass commas.")
     parser.add_argument("--device", default=os.environ.get("FILTER_DEVICE", "cpu"))
+    parser.add_argument("--filter-workers", type=int, default=1, help="Filter model workers. Use 2 to run both default models in parallel.")
     return parser.parse_args(argv)
 
 
@@ -234,6 +240,8 @@ def main(argv: list[str] | None = None) -> int:
     start_time = time.monotonic()
     if args.max_samples < 0:
         raise SystemExit("--max-samples must be non-negative.")
+    if args.filter_workers < 1:
+        raise SystemExit("--filter-workers must be positive.")
 
     candidates = read_jsonl(args.input)
     judges = load_judges(args)
@@ -262,7 +270,7 @@ def main(argv: list[str] | None = None) -> int:
             )
             continue
 
-        small_results = run_filter(judges, sample)
+        small_results = run_filter(judges, sample, workers=args.filter_workers)
         evaluated += 1
         annotated = {**sample, "small_model_eval": small_results}
         if any(result["correct"] for result in small_results):
