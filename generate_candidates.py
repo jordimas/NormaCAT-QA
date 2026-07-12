@@ -157,18 +157,6 @@ def load_records() -> list[OptimotCard]:
     return records
 
 
-def dedupe_records(records: list[OptimotCard]) -> list[OptimotCard]:
-    seen: set[tuple[str, str, str]] = set()
-    deduped: list[OptimotCard] = []
-    for record in records:
-        key = (record.fitxa, record.title, record.answer)
-        if key in seen:
-            continue
-        seen.add(key)
-        deduped.append(record)
-    return deduped
-
-
 def truncate_text(text: str, max_chars: int) -> str:
     if max_chars <= 0 or len(text) <= max_chars:
         return text
@@ -543,7 +531,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.workers < 1:
         raise SystemExit("--workers must be positive.")
 
-    records = dedupe_records(load_records())
+    records = load_records()
     rng = random.Random(args.seed)
     if args.shuffle:
         rng.shuffle(records)

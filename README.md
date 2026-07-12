@@ -22,7 +22,7 @@ on Hugging Face by default.
 ## Generation and Filtering
 
 - Candidate generation (`generate_candidates.py`):
-  - Downloads Optimot cards and removes duplicates.
+  - Downloads Optimot cards.
   - Asks an OpenAI-compatible model to create one three-option multiple-choice
     question.
   - Runs up to 6 concurrent calls by default (`--workers`) and accepts results
