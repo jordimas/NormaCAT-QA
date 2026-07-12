@@ -4,6 +4,7 @@
 import argparse
 import json
 import os
+from collections import Counter
 from pathlib import Path
 from typing import Any
 
@@ -86,6 +87,22 @@ def parse_model_list(values: list[str] | None) -> list[str]:
     for value in raw_values:
         models.extend(part.strip() for part in value.split(",") if part.strip())
     return models
+
+
+def balanced_target_counts(total: int, choice_count: int) -> dict[int, int]:
+    base = total // choice_count
+    counts = {index: base for index in range(choice_count)}
+    for index in range(total % choice_count):
+        counts[index] += 1
+    return counts
+
+
+def target_counts_met(counts: Counter[int], target_counts: dict[int, int]) -> bool:
+    return all(counts[index] >= target for index, target in target_counts.items())
+
+
+def format_answer_counts(counts: Counter[int]) -> str:
+    return ", ".join(f"{LETTERS[index]}={counts[index]}" for index in range(len(LETTERS)) if counts[index])
 
 
 def resolve_devices(device_value: str, model_count: int, torch) -> list[str]:
@@ -219,14 +236,29 @@ def main(argv: list[str] | None = None) -> int:
     candidates = read_jsonl(args.input)
     judges = load_judges(args)
     target_count = None if args.max_samples == 0 else args.max_samples
+    choice_count = len(candidates[0]["choices"]) if candidates else 3
+    target_answer_counts = None if target_count is None else balanced_target_counts(target_count, choice_count)
+    accepted_answer_counts: Counter[int] = Counter()
     accepted: list[dict[str, Any]] = []
     rejected: list[dict[str, Any]] = []
     discarded = 0
     evaluated = 0
 
     for sample in candidates:
-        if target_count is not None and len(accepted) >= target_count:
+        if target_answer_counts is not None and target_counts_met(accepted_answer_counts, target_answer_counts):
             break
+
+        answer_index = int(sample["answer"])
+        if target_answer_counts is not None and accepted_answer_counts[answer_index] >= target_answer_counts[answer_index]:
+            rejected.append(
+                {
+                    "fitxa": sample.get("fitxa", ""),
+                    "title": sample.get("source_title", ""),
+                    "reason": "answer position bucket already full for balanced output",
+                    "sample": sample,
+                }
+            )
+            continue
 
         small_results = run_filter(judges, sample)
         evaluated += 1
@@ -250,6 +282,7 @@ def main(argv: list[str] | None = None) -> int:
             continue
 
         accepted.append(annotated)
+        accepted_answer_counts[answer_index] += 1
         print(
             f"[OK] {len(accepted)}"
             f"{'' if target_count is None else f'/{target_count}'} "
@@ -265,6 +298,7 @@ def main(argv: list[str] | None = None) -> int:
 
     print(f"Candidates evaluated: {evaluated}", flush=True)
     print(f"Accepted samples: {len(accepted)}", flush=True)
+    print(f"Accepted answer positions: {format_answer_counts(accepted_answer_counts)}", flush=True)
     print(format_discard_rate(discarded, evaluated), flush=True)
     print(f"JSONL: {args.jsonl_out}", flush=True)
     print(f"Pretty JSON: {args.pretty_json_out}", flush=True)

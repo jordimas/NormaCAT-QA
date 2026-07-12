@@ -13,6 +13,7 @@ import random
 import re
 import sys
 import time
+import unicodedata
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
@@ -24,6 +25,34 @@ HF_DATASET_PAGE = "https://huggingface.co/datasets/softcatala/optimot-linguistic
 HF_JSONL_URL = f"{HF_DATASET_PAGE}/resolve/main/optimot.jsonl"
 DISTRACTOR_COUNT = 2
 CHOICE_LETTERS = ("A", "B", "C")
+SOURCE_COPY_MIN_CHARS = 8
+SOURCE_NGRAM_TOKENS = 8
+TITLE_OVERLAP_THRESHOLD = 0.35
+OVERLAP_STOPWORDS = {
+    "aquesta",
+    "aquest",
+    "aquests",
+    "amb",
+    "com",
+    "correcta",
+    "correcte",
+    "davant",
+    "del",
+    "dels",
+    "des",
+    "dun",
+    "duna",
+    "els",
+    "forma",
+    "les",
+    "per",
+    "pregunta",
+    "que",
+    "quin",
+    "quina",
+    "sentit",
+    "una",
+}
 
 
 @dataclass(frozen=True)
@@ -41,6 +70,54 @@ class OptimotCard:
 
 def clean_text(value: object) -> str:
     return re.sub(r"\s+", " ", str(value or "")).strip()
+
+
+def normalize_for_overlap(value: object) -> str:
+    text = unicodedata.normalize("NFKD", str(value or "").lower())
+    text = "".join(char for char in text if not unicodedata.combining(char))
+    return re.sub(r"[^a-z0-9]+", " ", text).strip()
+
+
+def compact_length(value: str) -> int:
+    return len(value.replace(" ", ""))
+
+
+def contains_normalized(needle: object, haystack: object, *, min_chars: int) -> bool:
+    normalized_needle = normalize_for_overlap(needle)
+    if compact_length(normalized_needle) < min_chars:
+        return False
+    return normalized_needle in normalize_for_overlap(haystack)
+
+
+def content_tokens(value: object) -> set[str]:
+    return {
+        token
+        for token in normalize_for_overlap(value).split()
+        if len(token) > 2 and token not in OVERLAP_STOPWORDS
+    }
+
+
+def high_title_overlap(question: str, title: str) -> bool:
+    question_tokens = content_tokens(question)
+    title_tokens = content_tokens(title)
+    if not question_tokens or not title_tokens:
+        return False
+    if len(title_tokens) <= 2:
+        return bool(question_tokens & title_tokens)
+    overlap = len(question_tokens & title_tokens) / len(question_tokens | title_tokens)
+    return overlap >= TITLE_OVERLAP_THRESHOLD
+
+
+def contains_source_ngram(prompt: str, source_answer: str, *, token_count: int = SOURCE_NGRAM_TOKENS) -> bool:
+    prompt_tokens = normalize_for_overlap(prompt).split()
+    if len(prompt_tokens) < token_count:
+        return False
+    source = f" {normalize_for_overlap(source_answer)} "
+    for index in range(len(prompt_tokens) - token_count + 1):
+        ngram = " ".join(prompt_tokens[index : index + token_count])
+        if compact_length(ngram) >= SOURCE_COPY_MIN_CHARS and f" {ngram} " in source:
+            return True
+    return False
 
 
 def load_records() -> list[OptimotCard]:
@@ -108,6 +185,7 @@ Requisits:
 - La pregunta ha de ser natural, autònoma, clara i concisa.
 - Evita introduccions llargues com "Quina és la resposta normativa adequada...".
 - No mencionis Optimot ni "fitxa".
+- No copiïs frases, exemples ni opcions de la resposta font.
 - Escriu una resposta correcta curta i dues respostes incorrectes molt plausibles.
 - Les tres respostes han de ser afirmacions concretes, no metarespostes.
 - No facis servir cap opció del tipus "no es pot determinar" o "depèn del context"
@@ -215,7 +293,28 @@ def parse_llm_json(text: str) -> dict[str, Any]:
     return value
 
 
-def validate_generated_item(item: dict[str, Any]) -> tuple[bool, str | None]:
+def validate_source_independence(item: dict[str, Any], record: OptimotCard) -> tuple[bool, str | None]:
+    question = item["question"].strip()
+    choices = [
+        item["correct_answer"].strip(),
+        *(distractor.strip() for distractor in item["distractors"]),
+    ]
+    prompt = " ".join([question, *choices])
+
+    if contains_normalized(item["correct_answer"], record.title, min_chars=3):
+        return False, "correct answer appears in source title"
+    for choice in choices:
+        if contains_normalized(choice, record.answer, min_chars=SOURCE_COPY_MIN_CHARS):
+            return False, "choice copied from source answer"
+    if high_title_overlap(question, record.title):
+        return False, "question overlaps source title"
+    if contains_source_ngram(prompt, record.answer):
+        return False, "prompt reuses a source-answer phrase"
+
+    return True, None
+
+
+def validate_generated_item(item: dict[str, Any], record: OptimotCard) -> tuple[bool, str | None]:
     if item.get("usable") is False:
         return False, str(item.get("reason") or "marked unusable")
     if item.get("usable") is not True:
@@ -256,16 +355,31 @@ def validate_generated_item(item: dict[str, Any]) -> tuple[bool, str | None]:
     if any(any(token in choice.lower() for token in forbidden) for choice in choices):
         return False, "contains abstention-style choice"
 
+    source_independent, reason = validate_source_independence(item, record)
+    if not source_independent:
+        return False, reason
+
     return True, None
 
 
-def generated_to_sample(record, item: dict[str, Any], index: int, rng: random.Random) -> dict:
-    choices = [
-        item["correct_answer"].strip(),
-        *(distractor.strip() for distractor in item["distractors"]),
-    ]
-    correct_text = choices[0]
-    rng.shuffle(choices)
+def balanced_answer_positions(count: int, rng: random.Random) -> list[int]:
+    positions = list(range(DISTRACTOR_COUNT + 1)) * (count // (DISTRACTOR_COUNT + 1))
+    positions.extend(range(count % (DISTRACTOR_COUNT + 1)))
+    rng.shuffle(positions)
+    return positions
+
+
+def generated_to_sample(record, item: dict[str, Any], index: int, rng: random.Random, answer_index: int) -> dict:
+    correct_text = item["correct_answer"].strip()
+    distractors = [distractor.strip() for distractor in item["distractors"]]
+    rng.shuffle(distractors)
+
+    choices: list[str | None] = [None] * (DISTRACTOR_COUNT + 1)
+    choices[answer_index] = correct_text
+    for choice_index in range(DISTRACTOR_COUNT + 1):
+        if choices[choice_index] is None:
+            choices[choice_index] = distractors.pop()
+    final_choices = [choice or "" for choice in choices]
 
     return {
         "id": re.sub(r"[^0-9a-zA-Z]+", "_", f"sample_{record.fitxa or index}").strip("_"),
@@ -279,8 +393,8 @@ def generated_to_sample(record, item: dict[str, Any], index: int, rng: random.Ra
         "source_url": record.source_url,
         "download_date": record.download_date,
         "question": item["question"].strip(),
-        "choices": choices,
-        "answer": choices.index(correct_text),
+        "choices": final_choices,
+        "answer": answer_index,
         "answer_text": correct_text,
         "rationale": item["rationale"].strip(),
         "choice_mode": "llm",
@@ -382,6 +496,7 @@ def main(argv: list[str] | None = None) -> int:
     rng = random.Random(args.seed)
     if args.shuffle:
         rng.shuffle(records)
+    answer_positions = balanced_answer_positions(args.max_samples, rng)
 
     samples: list[dict] = []
     rejected: list[dict] = []
@@ -391,7 +506,7 @@ def main(argv: list[str] | None = None) -> int:
             break
         try:
             item = generate_one(args, record)
-            usable, reason = validate_generated_item(item)
+            usable, reason = validate_generated_item(item, record)
             if not usable:
                 rejected.append(
                     {
@@ -403,7 +518,7 @@ def main(argv: list[str] | None = None) -> int:
                     }
                 )
                 continue
-            sample = generated_to_sample(record, item, len(samples), rng)
+            sample = generated_to_sample(record, item, len(samples), rng, answer_positions[len(samples)])
             samples.append(sample)
             print(f"[OK] {len(samples)}/{args.max_samples} {record.fitxa} {record.title}", flush=True)
         except Exception as exc:
