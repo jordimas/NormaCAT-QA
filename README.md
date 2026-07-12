@@ -1,7 +1,5 @@
 # NormaCAT-QA
 
-Catalan normative-question dataset generated from Optimot cards.
-
 ## Goal
 
 NormaCAT-QA is a compact, reproducible benchmark for evaluating LLMs on Catalan
