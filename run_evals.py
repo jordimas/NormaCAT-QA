@@ -57,35 +57,59 @@ def litellm_args(model: str) -> str:
     )
 
 
+def model_arg(args: str, key: str) -> str | None:
+    for part in args.split(","):
+        name, _, value = part.partition("=")
+        if name.strip() == key and value:
+            return value.strip()
+    return None
+
+
+def short_model_name(model: str) -> str:
+    return model.rstrip("/").rsplit("/", 1)[-1]
+
+
+def configured_name(default_name: str, configured_model: str, default_model: str) -> str:
+    if short_model_name(configured_model) == short_model_name(default_model):
+        return default_name
+    return short_model_name(configured_model)
+
+
 def jobs() -> list[dict]:
+    gemini_model = os.environ.get("GEMINI_MODEL", "gemini-3.1-pro-preview")
+    gpt_model = os.environ.get("GPT_MODEL", os.environ.get("MODEL", "gpt-5.5"))
+    qwen_args = os.environ.get("QWEN_MODEL_ARGS", "pretrained=Qwen/Qwen3.5-9B,dtype=bfloat16,enable_thinking=False")
+    gemma_args = os.environ.get("GEMMA_MODEL_ARGS", "pretrained=google/gemma-3-12b-it,dtype=bfloat16,max_length=4096")
+    qwen_model = model_arg(qwen_args, "pretrained") or "Qwen/Qwen3.5-9B"
+    gemma_model = model_arg(gemma_args, "pretrained") or "google/gemma-3-12b-it"
     return [
         {
-            "name": "Gemini 3.1 Pro",
+            "name": configured_name("Gemini 3.1 Pro", gemini_model, "gemini-3.1-pro-preview"),
             "model": "litellm-chat-completions",
-            "args": litellm_args(os.environ.get("GEMINI_MODEL", "gemini-3.1-pro-preview")) + ",eos_string=</s>",
+            "args": litellm_args(gemini_model) + ",eos_string=</s>",
             "out": Path("llm/evals/gemini31_pro"),
             "gemini": True,
             "local": False,
         },
         {
-            "name": "GPT-5.5",
+            "name": configured_name("GPT-5.5", gpt_model, "gpt-5.5"),
             "model": "openai-chat-completions",
-            "args": openai_args(os.environ.get("GPT_MODEL", os.environ.get("MODEL", "gpt-5.5")), os.environ.get("OPENAI_BASE_URL")),
+            "args": openai_args(gpt_model, os.environ.get("OPENAI_BASE_URL")),
             "out": Path("llm/evals/gpt55"),
             "local": False,
         },
         {
-            "name": "Qwen 3.5 9B",
+            "name": configured_name("Qwen 3.5 9B", qwen_model, "Qwen/Qwen3.5-9B"),
             "model": "hf",
-            "args": os.environ.get("QWEN_MODEL_ARGS", "pretrained=Qwen/Qwen3.5-9B,dtype=bfloat16,enable_thinking=False"),
+            "args": qwen_args,
             "out": Path("llm/evals/qwen35_9b_hf"),
             "device": os.environ.get("DEVICE", "cpu"),
             "local": True,
         },
         {
-            "name": "Gemma 3 12B",
+            "name": configured_name("Gemma 3 12B", gemma_model, "google/gemma-3-12b-it"),
             "model": "hf",
-            "args": os.environ.get("GEMMA_MODEL_ARGS", "pretrained=google/gemma-3-12b-it,dtype=bfloat16,max_length=4096"),
+            "args": gemma_args,
             "out": Path("llm/evals/gemma3_12b_hf"),
             "device": os.environ.get("DEVICE", "cpu"),
             "local": True,
@@ -165,11 +189,15 @@ def run(job: dict, limit: str | None, local_lock: threading.Lock) -> dict:
     }
 
 
+def format_accuracy(value: float | None) -> str:
+    return "-" if value is None else f"{value * 100:.2f}%"
+
+
 def print_table(rows: list[dict]) -> None:
     table = [
         (
             row["name"],
-            "-" if row["accuracy"] is None else f"{row['accuracy'] * 100:.2f}%",
+            format_accuracy(row["accuracy"]),
             row["status"],
             f"{round(row['seconds'] // 60):.0f}:{round(row['seconds'] % 60):02.0f}",
             row["log"].as_posix(),
@@ -205,7 +233,8 @@ def main() -> int:
                 results[job["name"]] = future.result()
             except Exception as exc:
                 results[job["name"]] = {"name": job["name"], "accuracy": None, "status": str(exc), "seconds": 0, "log": LOG_DIR / f"{job['out'].name}.log"}
-            print(f"[{results[job['name']]['status']}] {job['name']}")
+            row = results[job["name"]]
+            print(f"[{row['status']}] {row['name']} accuracy={format_accuracy(row['accuracy'])}")
 
     ordered = [results[job["name"]] for job in all_jobs]
     print_table(ordered)
