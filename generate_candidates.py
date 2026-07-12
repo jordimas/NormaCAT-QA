@@ -16,9 +16,11 @@ import time
 import unicodedata
 import urllib.error
 import urllib.request
+from concurrent.futures import Future, ThreadPoolExecutor
+from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 
 HF_DATASET_PAGE = "https://huggingface.co/datasets/softcatala/optimot-linguistic-data"
@@ -458,6 +460,46 @@ def generate_one(args, record) -> dict[str, Any]:
     raise RuntimeError(str(last_error))
 
 
+def iter_generated_items(
+    args: argparse.Namespace,
+    records: list[OptimotCard],
+) -> Iterator[tuple[OptimotCard, dict[str, Any] | None, Exception | None]]:
+    if args.workers == 1:
+        for record in records:
+            try:
+                yield record, generate_one(args, record), None
+            except Exception as exc:
+                yield record, None, exc
+        return
+
+    worker_count = min(args.workers, len(records))
+    if worker_count < 1:
+        return
+
+    pending: dict[int, Future[dict[str, Any]]] = {}
+    next_submit = 0
+    next_result = 0
+
+    with ThreadPoolExecutor(max_workers=worker_count) as executor:
+        def submit_until_full() -> None:
+            nonlocal next_submit
+            while next_submit < len(records) and len(pending) < worker_count:
+                pending[next_submit] = executor.submit(generate_one, args, records[next_submit])
+                next_submit += 1
+
+        submit_until_full()
+
+        while pending:
+            future = pending.pop(next_result)
+            record = records[next_result]
+            try:
+                yield record, future.result(), None
+            except Exception as exc:
+                yield record, None, exc
+            next_result += 1
+            submit_until_full()
+
+
 def parse_args(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Generate high-quality Optimot lm-eval items with an LLM."
@@ -465,6 +507,12 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--max-samples", type=int, default=100)
     parser.add_argument("--shuffle", action="store_true")
     parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument(
+        "--workers",
+        type=int,
+        default=6,
+        help="Concurrent LLM requests. Results are still accepted in source order.",
+    )
     parser.add_argument("--model", default=os.environ.get("OPENAI_MODEL", "gpt-5.4-mini"))
     parser.add_argument("--base-url", default=os.environ.get("OPENAI_BASE_URL", "https://api.openai.com/v1"))
     parser.add_argument("--api-key", default=os.environ.get("OPENAI_API_KEY"))
@@ -491,6 +539,8 @@ def main(argv: list[str] | None = None) -> int:
         raise SystemExit("OPENAI_API_KEY is required, or pass --api-key.")
     if args.max_samples < 1:
         raise SystemExit("--max-samples must be positive.")
+    if args.workers < 1:
+        raise SystemExit("--workers must be positive.")
 
     records = dedupe_records(load_records())
     rng = random.Random(args.seed)
@@ -501,11 +551,28 @@ def main(argv: list[str] | None = None) -> int:
     samples: list[dict] = []
     rejected: list[dict] = []
 
-    for record in records:
-        if len(samples) >= args.max_samples:
-            break
-        try:
-            item = generate_one(args, record)
+    with closing(iter_generated_items(args, records)) as generated_items:
+        while len(samples) < args.max_samples:
+            try:
+                record, item, error = next(generated_items)
+            except StopIteration:
+                break
+
+            if error is not None:
+                rejected.append(
+                    {
+                        "fitxa": record.fitxa,
+                        "categoria": record.categoria,
+                        "title": record.title,
+                        "reason": str(error),
+                    }
+                )
+                print(f"[REJECT] {record.fitxa} {error}", file=sys.stderr, flush=True)
+                continue
+
+            if item is None:
+                continue
+
             usable, reason = validate_generated_item(item, record)
             if not usable:
                 rejected.append(
@@ -518,19 +585,10 @@ def main(argv: list[str] | None = None) -> int:
                     }
                 )
                 continue
+
             sample = generated_to_sample(record, item, len(samples), rng, answer_positions[len(samples)])
             samples.append(sample)
             print(f"[OK] {len(samples)}/{args.max_samples} {record.fitxa} {record.title}", flush=True)
-        except Exception as exc:
-            rejected.append(
-                {
-                    "fitxa": record.fitxa,
-                    "categoria": record.categoria,
-                    "title": record.title,
-                    "reason": str(exc),
-                }
-            )
-            print(f"[REJECT] {record.fitxa} {exc}", file=sys.stderr, flush=True)
 
     write_jsonl(args.jsonl_out, samples)
     write_pretty_json(args.pretty_json_out, samples)

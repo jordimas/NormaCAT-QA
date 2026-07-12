@@ -18,6 +18,8 @@ on Hugging Face by default.
 - Generació de candidats (`generate_candidates.py`):
   - Baixa fitxes d'Optimot i elimina duplicats.
   - Demana a un model OpenAI-compatible una pregunta tipus test amb tres opcions.
+  - Fa fins a 6 crides concurrents per defecte (`--workers`) i accepta els
+    resultats en ordre de fitxa.
   - Valida que hi hagi una sola resposta correcta, distractors plausibles,
     opcions de llargada similar i posicions de resposta equilibrades.
 
