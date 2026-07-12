@@ -5,7 +5,9 @@ LIMIT ?=
 UV_RUN ?= uv run
 DATASET ?= data/dataset.jsonl
 
-.PHONY: generate filter eval
+.PHONY: all generate filter eval
+
+all: generate filter eval
 
 generate:
 	$(UV_RUN) python generate_candidates.py --max-samples $(BASE_SAMPLES)
