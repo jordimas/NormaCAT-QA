@@ -2,6 +2,14 @@
 
 Catalan normative-question dataset generated from Optimot cards.
 
+## Goal
+
+NormaCAT-QA is a compact, reproducible benchmark for evaluating LLMs on Catalan
+normative language decisions. It converts Optimot cards into paraphrased
+multiple-choice questions with plausible distractors, then filters out items
+that leak source wording or are too easy for small local models. The dataset is
+intended for evaluation and diagnostics, not for model training.
+
 ## Contents
 
 - `generate_candidates.py`: base candidate generator.
