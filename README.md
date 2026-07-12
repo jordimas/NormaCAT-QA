@@ -19,29 +19,29 @@ intended for evaluation and diagnostics, not for model training.
 The generator reads source cards from `softcatala/optimot-linguistic-data`
 on Hugging Face by default.
 
-## Generació i filtratge
+## Generation and Filtering
 
-- Generació de candidats (`generate_candidates.py`):
-  - Baixa fitxes d'Optimot i elimina duplicats.
-  - Demana a un model OpenAI-compatible una pregunta tipus test amb tres opcions.
-  - Fa fins a 6 crides concurrents per defecte (`--workers`) i accepta els
-    resultats en ordre de fitxa.
-  - Valida que hi hagi una sola resposta correcta, distractors plausibles,
-    opcions de llargada similar i posicions de resposta equilibrades.
+- Candidate generation (`generate_candidates.py`):
+  - Downloads Optimot cards and removes duplicates.
+  - Asks an OpenAI-compatible model to create one three-option multiple-choice
+    question.
+  - Runs up to 6 concurrent calls by default (`--workers`) and accepts results
+    in card order.
+  - Validates that there is exactly one correct answer, plausible distractors,
+    similarly sized options, and balanced answer positions.
 
-- Filtratge (`filter_copus.py`):
-  - Puntua cada candidat amb models petits de Hugging Face
-    (`google/gemma-2-2b-it` i `Qwen/Qwen2.5-1.5B-Instruct` per defecte).
-  - Descarta el candidat si algun model resol la pregunta.
-  - Conserva només els ítems que passen aquest filtre i mantenen l'equilibri de
-    lletres.
+- Filtering (`filter_copus.py`):
+  - Scores each candidate with small Hugging Face models
+    (`google/gemma-2-2b-it` and `Qwen/Qwen2.5-1.5B-Instruct` by default).
+  - Rejects the candidate if any model solves the question.
+  - Keeps only items that pass this filter and preserve answer-letter balance.
 
-- Mesures contra contaminació:
-  - El prompt prohibeix copiar frases, exemples o opcions de la font.
-  - El validador rebutja candidats en què la resposta apareix al títol, les
-    opcions copien la resposta font, la pregunta solapa massa amb el títol o el
-    prompt reutilitza n-grames de la resposta.
-  - Els rebutjos es guarden a `data/candidates.rejected.jsonl` i
+- Contamination controls:
+  - The prompt forbids copying source phrases, examples, or options.
+  - The validator rejects candidates when the answer appears in the title, the
+    options copy the source answer, the question overlaps too much with the
+    title, or the prompt reuses source-answer n-grams.
+  - Rejected items are saved to `data/candidates.rejected.jsonl` and
     `data/dataset.filter_rejected.jsonl`.
 
 ## Regenerate
