@@ -15,6 +15,7 @@ intended for evaluation and diagnostics, not for model training.
 - `generate_candidates.py`: base candidate generator.
 - `filter_copus.py`: small-model filter for generated candidates.
 - `run_evals.py`: parallel runner for the four model evals.
+- `BENCHMARK.md`: benchmark card with scope, metrics, limitations, and replication notes.
 - `data/`: generated JSONL, pretty JSON, text exports, rejected items, and model answer reports.
 - `eval_tasks/`: static lm-eval task YAML files.
 

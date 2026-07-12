@@ -142,14 +142,21 @@ def command(job: dict, limit: str | None) -> list[str]:
     return cmd
 
 
-def accuracy(out: Path, started: float) -> tuple[float | None, Path | None]:
+def accuracy(out: Path, started: float) -> tuple[float | None, float | None, int | None, Path | None]:
     files = [p for p in (ROOT / out).glob("**/results_*.json") if p.stat().st_mtime >= started - 1]
     if not files:
-        return None, None
+        return None, None, None, None
     path = max(files, key=lambda p: p.stat().st_mtime)
     result = json.loads(path.read_text(encoding="utf-8")).get("results", {}).get(TASK, {})
     value = next((v for k, v in result.items() if k.startswith("exact_match") and "stderr" not in k), None)
-    return (float(value) if value is not None else None), path
+    stderr = next((v for k, v in result.items() if k.startswith("exact_match_stderr")), None)
+    sample_len = result.get("sample_len")
+    return (
+        float(value) if value is not None else None,
+        float(stderr) if stderr is not None else None,
+        int(sample_len) if sample_len is not None else None,
+        path,
+    )
 
 
 def env_for(job: dict) -> dict[str, str]:
@@ -178,10 +185,12 @@ def run(job: dict, limit: str | None, local_lock: threading.Lock) -> dict:
                 proc = subprocess.run(cmd, cwd=ROOT, env=env_for(job), stdout=handle, stderr=subprocess.STDOUT, text=True)
         else:
             proc = subprocess.run(cmd, cwd=ROOT, env=env_for(job), stdout=handle, stderr=subprocess.STDOUT, text=True)
-    acc, result_file = accuracy(job["out"], started)
+    acc, stderr, sample_len, result_file = accuracy(job["out"], started)
     return {
         "name": job["name"],
         "accuracy": acc,
+        "stderr": stderr,
+        "sample_len": sample_len,
         "status": "ok" if proc.returncode == 0 and acc is not None else f"exit {proc.returncode}",
         "seconds": time.time() - started,
         "log": log,
@@ -193,18 +202,28 @@ def format_accuracy(value: float | None) -> str:
     return "-" if value is None else f"{value * 100:.2f}%"
 
 
+def format_ci95(value: float | None, stderr: float | None) -> str:
+    if value is None or stderr is None:
+        return "-"
+    low = max(0.0, value - 1.96 * stderr)
+    high = min(1.0, value + 1.96 * stderr)
+    return f"{low * 100:.2f}-{high * 100:.2f}%"
+
+
 def print_table(rows: list[dict]) -> None:
     table = [
         (
             row["name"],
             format_accuracy(row["accuracy"]),
+            format_ci95(row["accuracy"], row.get("stderr")),
             row["status"],
+            "-" if row.get("sample_len") is None else str(row["sample_len"]),
             f"{round(row['seconds'] // 60):.0f}:{round(row['seconds'] % 60):02.0f}",
             row["log"].as_posix(),
         )
         for row in rows
     ]
-    headers = ("Model", "Accuracy", "Status", "Time", "Log")
+    headers = ("Model", "Accuracy", "95% CI", "Status", "N", "Time", "Log")
     widths = [max(len(x) for x in col) for col in zip(headers, *table, strict=False)]
     print("\nFinal accuracy:\n")
     print("  " + "  ".join(x.ljust(w) for x, w in zip(headers, widths, strict=True)))
@@ -233,7 +252,7 @@ def main() -> int:
             try:
                 results[job["name"]] = future.result()
             except Exception as exc:
-                results[job["name"]] = {"name": job["name"], "accuracy": None, "status": str(exc), "seconds": 0, "log": LOG_DIR / f"{job['out'].name}.log"}
+                results[job["name"]] = {"name": job["name"], "accuracy": None, "stderr": None, "sample_len": None, "status": str(exc), "seconds": 0, "log": LOG_DIR / f"{job['out'].name}.log"}
             row = results[job["name"]]
             print(f"[{row['status']}] {row['name']} accuracy={format_accuracy(row['accuracy'])}")
 
