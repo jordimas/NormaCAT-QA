@@ -534,6 +534,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv or sys.argv[1:])
+    start_time = time.monotonic()
 
     if not args.api_key:
         raise SystemExit("OPENAI_API_KEY is required, or pass --api-key.")
@@ -601,6 +602,7 @@ def main(argv: list[str] | None = None) -> int:
     print(f"Pretty JSON: {args.pretty_json_out}", flush=True)
     print(f"Human text: {args.text_out}", flush=True)
     print(f"Rejected JSONL: {args.rejected_out}", flush=True)
+    print(f"Total execution time: {time.monotonic() - start_time:.1f}s", flush=True)
 
     return 0 if samples else 1
 

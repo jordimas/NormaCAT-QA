@@ -217,6 +217,7 @@ def main() -> int:
     if any(arg in {"-h", "--help"} for arg in sys.argv[1:]):
         print("usage: python3 run_evals.py [limit]\n\nEnvironment: DEVICE, BATCH_SIZE, EVAL_WORKERS, *_MODEL_ARGS, API keys.")
         return 0
+    start_time = time.monotonic()
     limit = sys.argv[1] if len(sys.argv) > 1 else None
     all_jobs = jobs()
     print("Launching evals:")
@@ -238,6 +239,7 @@ def main() -> int:
 
     ordered = [results[job["name"]] for job in all_jobs]
     print_table(ordered)
+    print(f"\nTotal execution time: {time.monotonic() - start_time:.1f}s")
     return 1 if any(row["status"] != "ok" for row in ordered) else 0
 
 

@@ -4,6 +4,7 @@
 import argparse
 import json
 import os
+import time
 from collections import Counter
 from pathlib import Path
 from typing import Any
@@ -230,6 +231,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
+    start_time = time.monotonic()
     if args.max_samples < 0:
         raise SystemExit("--max-samples must be non-negative.")
 
@@ -304,6 +306,7 @@ def main(argv: list[str] | None = None) -> int:
     print(f"Pretty JSON: {args.pretty_json_out}", flush=True)
     print(f"Human text: {args.text_out}", flush=True)
     print(f"Rejected JSONL: {args.rejected_out}", flush=True)
+    print(f"Total execution time: {time.monotonic() - start_time:.1f}s", flush=True)
 
     return 1 if target_count is not None and len(accepted) < target_count else 0
 
